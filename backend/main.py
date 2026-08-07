@@ -1,6 +1,11 @@
 import os
 os.environ["USE_TF"] = "0"
 os.environ["USE_TORCH"] = "1"
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+
+import torch
+torch.set_num_threads(1)
 
 import logging
 import uvicorn
@@ -14,25 +19,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Pre-warm models at startup so first requests respond instantly."""
-    logger.info("🚀 Server starting — pre-loading face emotion model...")
-    try:
-        from services import face_emotion_service
-        face_emotion_service._get_model()
-        face_emotion_service._get_face_cascade()
-        logger.info("✅ Face emotion model pre-loaded and ready.")
-    except Exception as e:
-        logger.warning("⚠️  Face model pre-load failed (will load on first request): %s", e)
-
-    logger.info("🚀 Pre-loading voice emotion and VAD models...")
-    try:
-        from services import voice_emotion_service
-        voice_emotion_service.get_model()
-        voice_emotion_service.get_vad_model()
-        logger.info("✅ Voice emotion model pre-loaded and ready.")
-    except Exception as e:
-        logger.warning("⚠️  Voice model pre-load failed (will load on first request): %s", e)
-
+    """Clean startup without eager model pre-loading to fit within Render 512MB RAM limit."""
+    logger.info("🚀 Server started successfully — ready to process requests.")
     yield
     logger.info("Server shutting down.")
 
@@ -56,4 +44,5 @@ def read_root():
     return {"message": "AI Emotion Analysis Pipeline API operational"}
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
+    port = int(os.environ.get("PORT", 8000))
+    uvicorn.run("main:app", host="0.0.0.0", port=port)
