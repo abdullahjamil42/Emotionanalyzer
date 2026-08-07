@@ -1,11 +1,13 @@
 import os
 os.environ["USE_TF"] = "0"
 os.environ["USE_TORCH"] = "1"
-os.environ["OMP_NUM_THREADS"] = "1"
-os.environ["MKL_NUM_THREADS"] = "1"
 
-import torch
-torch.set_num_threads(1)
+# Restrict threads on cloud instances to fit 512MB RAM
+if os.getenv("RENDER") or os.getenv("PORT"):
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["MKL_NUM_THREADS"] = "1"
+    import torch
+    torch.set_num_threads(1)
 
 import logging
 import uvicorn
@@ -15,12 +17,25 @@ from fastapi.middleware.cors import CORSMiddleware
 from routes import analyze
 
 logger = logging.getLogger(__name__)
+IS_CLOUD = bool(os.getenv("RENDER") or os.getenv("PORT"))
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Clean startup without eager model pre-loading to fit within Render 512MB RAM limit."""
-    logger.info("🚀 Server started successfully — ready to process requests.")
+    if not IS_CLOUD:
+        logger.info("🚀 Local environment — pre-loading face & voice models for instant inference...")
+        try:
+            from services import face_emotion_service, voice_emotion_service
+            face_emotion_service._get_model()
+            face_emotion_service._get_face_cascade()
+            voice_emotion_service.get_model()
+            voice_emotion_service.get_vad_model()
+            logger.info("✅ Local ML models pre-loaded and ready.")
+        except Exception as e:
+            logger.warning("⚠️ Local model pre-load warning: %s", e)
+    else:
+        logger.info("☁️ Render cloud environment — lightweight startup enabled to stay under 512MB RAM.")
+
     yield
     logger.info("Server shutting down.")
 
@@ -45,4 +60,5 @@ def read_root():
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
-    uvicorn.run("main:app", host="0.0.0.0", port=port)
+    reload_flag = not IS_CLOUD
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=reload_flag)
