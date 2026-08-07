@@ -195,7 +195,30 @@ export default function LiveScreenPage() {
 
   const handleStopSession = async () => {
     const sessId = recordingSessionIdRef.current;
+
+    // 1. Immediately halt all recording refs to block pending frame intervals
+    recordingSessionIdRef.current = null;
+    sessionActiveRef.current = false;
     setSessionActive(false);
+
+    // 2. Immediately stop audio and video tracks & animation loop synchronously
+    if (audioStreamRef.current) {
+      try { audioStreamRef.current.getTracks().forEach(t => t.stop()); } catch {}
+      audioStreamRef.current = null;
+    }
+    if (streamRef.current) {
+      try { streamRef.current.getTracks().forEach(t => t.stop()); } catch {}
+      streamRef.current = null;
+    }
+    if (animationFrameId.current) {
+      cancelAnimationFrame(animationFrameId.current);
+      animationFrameId.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+
+    // 3. Finalize session on backend & navigate
     if (sessId) {
       try {
         const token = authSession?.access_token;
