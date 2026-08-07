@@ -1,0 +1,34 @@
+# Node / Next.js
+node_modules/
+.next/
+out/
+build/
+*.log
+
+# Environment variables & secrets
+.env
+.env.local
+.env.production
+.env*.local
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+venv/
+env/
+ENV/
+
+# Project temporary upload data & sqlite/json local DBs
+backend/temp/
+backend/temp/*
+temp/
+sessions.json
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
