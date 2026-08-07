@@ -109,7 +109,9 @@ def update_session(session_id: str, updates: dict) -> None:
 def get_all_sessions(user_id: str | None = None) -> list:
     if supabase:
         try:
-            query = supabase.table("sessions").select("*")
+            # Select summary metadata only — exclude heavy raw frame arrays for instant list loading
+            cols = "session_id, user_id, label, original_filename, status, start_time, end_time, duration_seconds, face_emotion_summary, voice_emotion_summary, engagement_score, created_at"
+            query = supabase.table("sessions").select(cols)
             if user_id:
                 query = query.eq("user_id", user_id)
             res = query.execute()
@@ -118,7 +120,13 @@ def get_all_sessions(user_id: str | None = None) -> list:
         except Exception as e:
             logger.warning(f"Supabase get_all error: {e}")
 
+    # Fallback for in-memory DB: strip heavy frame arrays from list response
     all_sess = list(sessions_db.values())
-    if user_id:
-        return [s for s in all_sess if s.get("user_id") == user_id]
-    return all_sess
+    filtered = [s for s in all_sess if s.get("user_id") == user_id] if user_id else all_sess
+    result = []
+    for s in filtered:
+        s_copy = dict(s)
+        s_copy.pop("face_emotion_frames", None)
+        s_copy.pop("voice_emotion_frames", None)
+        result.append(s_copy)
+    return result
