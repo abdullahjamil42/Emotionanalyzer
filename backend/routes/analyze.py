@@ -187,6 +187,7 @@ async def start_session(req: Optional[StartSessionRequest] = None):
 @router.post("/session/{session_id}/stop")
 async def stop_session(session_id: str):
     """Finalize a live recording session and calculate visual/vocal summaries."""
+    from datetime import datetime, timezone
     session = session_service.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -215,13 +216,44 @@ async def stop_session(session_id: str):
             "avg_scores": {},
             "chunks_analyzed": 0
         }
+    
+    now = datetime.now(timezone.utc).isoformat()
+    start_time = session.get("start_time")
+    duration_seconds = None
+    if start_time:
+        try:
+            from datetime import datetime as dt
+            start_dt = dt.fromisoformat(start_time.replace("Z", "+00:00"))
+            end_dt = datetime.now(timezone.utc)
+            duration_seconds = int((end_dt - start_dt).total_seconds())
+        except Exception:
+            pass
         
     session.update({
         "status": "complete",
+        "end_time": now,
+        "duration_seconds": duration_seconds,
         "face_emotion_summary": face_summary,
         "voice_emotion_summary": voice_summary
     })
     session_service._save_db(session_service.sessions_db)
+    
+    # Persist final summary to Supabase
+    if session_service.supabase:
+        try:
+            session_service.supabase.table("sessions").upsert({
+                "session_id": session_id,
+                "status": "complete",
+                "end_time": now,
+                "duration_seconds": duration_seconds,
+                "face_emotion_summary": face_summary,
+                "voice_emotion_summary": voice_summary,
+                "face_emotion_frames": face_frames,
+                "voice_emotion_frames": voice_frames,
+            }).execute()
+        except Exception as e:
+            logger.warning(f"Supabase stop_session error: {e}")
+    
     return session
 
 
@@ -251,15 +283,20 @@ async def analyze_frame(
         model = face_emotion_service._get_model()
         prediction = face_emotion_service._predict_frame(model, frame)
         
-        # If session_id is provided, record this frame in memory
+        # If session_id is provided, record this frame in active session memory
         if session_id:
             session = session_service.get_session(session_id)
             if session and session.get("status") == "recording":
-                session.setdefault("face_emotion_frames", []).append({
+                frames = session.get("face_emotion_frames")
+                if frames is None:
+                    frames = []
+                    session["face_emotion_frames"] = frames
+                frames.append({
                     "timestamp": timestamp,
                     "emotion": prediction["emotion"],
                     "scores": prediction["scores"]
                 })
+                session_service._save_db(session_service.sessions_db)
         
         return prediction
     except Exception as e:
@@ -317,15 +354,20 @@ async def analyze_audio_frame(
         # Return the last frame prediction
         last_frame = v_frames[-1]
         
-        # If session_id is provided, record this audio frame in memory
+        # If session_id is provided, record this audio frame in active session memory
         if session_id:
             session = session_service.get_session(session_id)
             if session and session.get("status") == "recording":
-                session.setdefault("voice_emotion_frames", []).append({
+                v_frames_list = session.get("voice_emotion_frames")
+                if v_frames_list is None:
+                    v_frames_list = []
+                    session["voice_emotion_frames"] = v_frames_list
+                v_frames_list.append({
                     "timestamp": timestamp,
                     "emotion": last_frame["emotion"],
                     "scores": last_frame["scores"]
                 })
+                session_service._save_db(session_service.sessions_db)
         
         return VoiceEmotionFrame(
             timestamp=last_frame["timestamp"],

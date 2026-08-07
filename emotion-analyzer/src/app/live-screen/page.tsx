@@ -303,8 +303,9 @@ export default function LiveScreenPage() {
                 }
               }
             }
-          } catch (err) {
-            console.error("Error processing PCM audio chunk:", err);
+          } catch (err: any) {
+            // Log as warning to prevent Next.js dev overlay popups on transient network disconnects
+            console.warn("Audio frame fetch skipped (backend offline or reloading):", err?.message || err);
           }
         }, 2500);
 
@@ -601,8 +602,8 @@ export default function LiveScreenPage() {
                 setProcessedFrames(p => p + 1);
               }
             }
-          } catch (e) {
-            console.error('Frame analysis error:', e);
+          } catch (e: any) {
+            console.warn('Video frame fetch skipped (backend offline or reloading):', e?.message || e);
           }
         }, 'image/jpeg', 0.85);
       }, 1500);
